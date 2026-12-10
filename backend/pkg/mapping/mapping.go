@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -91,4 +92,58 @@ func GetAllLinks(ctx context.Context, conn *redis.Client) []Link {
 		}
 	}
 	return links
+}
+
+// recordClickScript runs atomically inside Redis. It only touches the hash if
+// the link still exists, so an expired/deleted alias is never recreated as a
+// half-empty "ghost" hash (which would later break AddURL and GetAllLinks).
+var recordClickScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  redis.call('HINCRBY', KEYS[1], 'clicks', 1)
+  redis.call('HSET', KEYS[1], 'last_accessed', ARGV[1])
+end
+return 0
+`)
+
+// RecordClick bumps the click counter and stores the last access time (RFC3339).
+func RecordClick(ctx context.Context, conn *redis.Client, alias string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	return recordClickScript.Run(ctx, conn, []string{alias}, now).Err()
+}
+
+type Stats struct {
+	Alias        string  `json:"alias"`
+	URL          string  `json:"url"`
+	Clicks       int64   `json:"clicks"`
+	LastAccessed *string `json:"last_accessed"` // null until the first click
+	ExpiresAt    *string `json:"expires_at"`    // null when the link never expires
+}
+
+// GetStats returns found=false when the alias does not exist (or has expired).
+func GetStats(ctx context.Context, conn *redis.Client, alias string) (Stats, bool, error) {
+	data, err := conn.HGetAll(ctx, alias).Result()
+	if err != nil {
+		return Stats{}, false, err
+	}
+	if data["Link"] == "" {
+		return Stats{}, false, nil
+	}
+	stats := Stats{Alias: alias, URL: data["Link"]}
+	stats.Clicks, _ = strconv.ParseInt(data["clicks"], 10, 64)
+	if v := data["last_accessed"]; v != "" {
+		stats.LastAccessed = &v
+	}
+	// PTTL: -1 = no expiry, -2 = key vanished between the two calls.
+	ttl, err := conn.PTTL(ctx, alias).Result()
+	if err != nil {
+		return Stats{}, false, err
+	}
+	if ttl == -2 {
+		return Stats{}, false, nil
+	}
+	if ttl > 0 {
+		exp := time.Now().Add(ttl).UTC().Format(time.RFC3339)
+		stats.ExpiresAt = &exp
+	}
+	return stats, true, nil
 }

@@ -73,19 +73,7 @@ func main() {
 		allowedOrigins[strings.TrimSpace(o)] = true
 	}
 
-	r := mux.NewRouter()
-
-	r.HandleFunc("/links/all", router.GetAllLinks).Methods(http.MethodOptions, http.MethodGet)
-	r.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Service is Alive"))
-	}).Methods(http.MethodOptions, http.MethodGet, http.MethodHead)
-	r.Handle("/add-link", RateLimitMiddleware(http.HandlerFunc(router.AddLink))).Methods(http.MethodOptions, http.MethodPost)
-	r.HandleFunc("/{link}", router.HandleRouting).Methods(http.MethodOptions, http.MethodGet)
-
-	r.Use(LoggingMiddleware)
-	r.Use(mux.CORSMethodMiddleware(r))
-	r.Use(HandlePreflight)
+	r := newRouter()
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -101,6 +89,27 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 	srv.ListenAndServe()
+}
+
+// newRouter registers all routes. It is a separate function so tests can use it.
+func newRouter() *mux.Router {
+	r := mux.NewRouter()
+
+	r.HandleFunc("/links/all", router.GetAllLinks).Methods(http.MethodOptions, http.MethodGet)
+	r.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("Service is Alive"))
+	}).Methods(http.MethodOptions, http.MethodGet, http.MethodHead)
+	r.Handle("/add-link", RateLimitMiddleware(http.HandlerFunc(router.AddLink))).Methods(http.MethodOptions, http.MethodPost)
+	// Specific routes first; the catch-all /{link} must stay last.
+	r.HandleFunc("/qr/{alias}", router.QRCode).Methods(http.MethodOptions, http.MethodGet)
+	r.HandleFunc("/stats/{alias}", router.Stats).Methods(http.MethodOptions, http.MethodGet)
+	r.HandleFunc("/{link}", router.HandleRouting).Methods(http.MethodOptions, http.MethodGet)
+
+	r.Use(LoggingMiddleware)
+	r.Use(mux.CORSMethodMiddleware(r))
+	r.Use(HandlePreflight)
+	return r
 }
 
 // Middlewares

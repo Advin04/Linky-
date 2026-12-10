@@ -29,10 +29,14 @@ import axios from "axios";
 //   },
 // });
 
+const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:4000";
+
 const MainContentSection = () => {
   const [longUrl, setLongUrl] = useState("");
   const [alias, setAlias] = useState("");
   const [shortenedUrl, setShortenedUrl] = useState("");
+  const [createdAlias, setCreatedAlias] = useState("");
+  const [clicks, setClicks] = useState(0);
   const [expiry, setExpiry] = useState(dayjs().add(1, "week"));
   const [expiryOption, setExpiryOption] = useState("1 week");
   const [noExpiry, setNoExpiry] = useState(false);
@@ -49,7 +53,7 @@ const MainContentSection = () => {
 
     const shortenedUrl = generateShortenedUrl(alias);
 
-    const link = import.meta.env.VITE_API_URL || "http://localhost:4000"
+    const link = BACKEND_URL;
 
     // api call to add link in the backend
     const raw = JSON.stringify({
@@ -71,6 +75,8 @@ const MainContentSection = () => {
     if (response.status == 200) {
       console.log(raw);
       setShortenedUrl(`${link}/` + shortenedUrl);
+      setCreatedAlias(shortenedUrl);
+      setClicks(0);
     } else {
       setShortenedUrl("Error in shortening the URL");
     }
@@ -107,6 +113,25 @@ const MainContentSection = () => {
       .catch((error) => {
         console.error("Failed to copy URL to clipboard:", error);
       });
+  };
+
+  const qrUrl = `${BACKEND_URL}/qr/${encodeURIComponent(createdAlias)}`;
+
+  // Cross-origin <a download> is ignored by browsers, so fetch the PNG as a blob first.
+  const downloadQr = async () => {
+    const res = await axios.get(`${qrUrl}?size=512`, { responseType: "blob" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(res.data);
+    a.download = `${createdAlias}-qr.png`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const refreshClicks = async () => {
+    const res = await axios.get(
+      `${BACKEND_URL}/stats/${encodeURIComponent(createdAlias)}`
+    );
+    setClicks(res.data.clicks);
   };
 
   const handleExpiryOptionChange = (event) => {
@@ -234,6 +259,18 @@ const MainContentSection = () => {
           >
             <ContentCopyIcon />
           </Button>
+          <div style={{ marginTop: 16 }}>
+            <img src={qrUrl} alt="QR code" width={160} height={160} />
+          </div>
+          <Button variant="outlined" onClick={downloadQr} sx={{ mt: 1 }}>
+            Download QR
+          </Button>
+          <div style={{ marginTop: 16 }}>
+            Clicks: {clicks}
+            <Button size="small" onClick={refreshClicks} sx={{ ml: 2 }}>
+              Refresh
+            </Button>
+          </div>
         </Grid>
       )}
       
