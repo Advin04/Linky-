@@ -1,0 +1,6 @@
+coverage/
+*.exe
+
+projectDesc.md
+docker-compose.stress.yml
+load-test/
