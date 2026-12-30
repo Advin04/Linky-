@@ -1,6 +1,6 @@
 # LinkForge
 
-Linky is a link shortener that lets you create custom-named redirects using any domain you own. Instead of random short codes, you pick the alias yourself — `https://yourdomain.com/my-form` can redirect to a Google Form, a landing page, anything.
+LinkForge is a link shortener that lets you create custom-named redirects using any domain you own. Instead of random short codes, you pick the alias yourself — `https://yourdomain.com/my-form` can redirect to a Google Form, a landing page, anything.
 
 
 
